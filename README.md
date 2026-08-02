@@ -19,6 +19,13 @@ Mac app that batch-crops a folder of portraits to a chosen aspect ratio and size
 - Apple Silicon (M1/M2/M3/M4) for the prebuilt zip
 - Swift 5.9+ (Xcode or Command Line Tools) to build from source
 
+## School photography
+
+1. Shoot one student at a time (burst → pause → next kid).
+2. Enable **Select best per subject** in the sidebar; set **Keep top N**.
+3. **Select Best** — groups by time gap, scores eyes/smile/quality, copies winners to `Selected/Subject_XXX/`.
+4. **Crop Selected** — crops only those winners into `AutoCropped/`.
+
 ## Share a build (wife / testers)
 
 ```bash

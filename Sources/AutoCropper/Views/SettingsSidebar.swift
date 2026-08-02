@@ -55,8 +55,36 @@ struct SettingsSidebar: View {
                 }
             }
 
+            Section("School select") {
+                Toggle("Select best per subject", isOn: $settings.schoolSelectEnabled)
+
+                if settings.schoolSelectEnabled {
+                    Stepper(value: $settings.keepTopN, in: 1...20) {
+                        Text("Keep top \(settings.keepTopN)")
+                    }
+
+                    VStack(alignment: .leading) {
+                        Text("Session gap  \(Int(settings.sessionGapSeconds))s")
+                        Slider(value: $settings.sessionGapSeconds, in: 10...180, step: 5)
+                        Text("New subject when capture time jumps by more than this.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    VStack(alignment: .leading) {
+                        Text("Minimum score  \(Int(settings.minimumScore))")
+                        Slider(value: $settings.minimumScore, in: 0...80, step: 1)
+                        Text("Frames below this score never make the cut.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    TextField("Selected folder", text: $settings.selectedFolderName)
+                }
+            }
+
             Section("Output") {
-                TextField("Folder name", text: $settings.outputFolderName)
+                TextField("Crop folder name", text: $settings.outputFolderName)
 
                 Picker("Format", selection: $settings.outputFormat) {
                     ForEach(OutputFormat.allCases) { format in
@@ -90,7 +118,7 @@ struct SettingsSidebar: View {
             }
 
             Section {
-                Text("Originals are never modified. Results go into “\(settings.outputFolderName)” inside the source folder.")
+                Text("Originals are never modified. School winners go into “\(settings.resolvedSelectedFolderName)”; crops go into “\(settings.resolvedOutputFolderName)”.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

@@ -3,35 +3,54 @@ import AppKit
 
 struct ContentView: View {
     @StateObject private var processor = BatchProcessor()
+    @StateObject private var bestOf = BestOfProcessor()
     @State private var settings = CropSettings()
     @State private var sourceDirectory: URL?
     @State private var showImporter = false
     /// Keeps security-scoped access alive for the selected folder (HD / memory card).
     @State private var isAccessingSource = false
+    @Environment(\.openWindow) private var openWindow
+
+    private var isBusy: Bool {
+        processor.isRunning || bestOf.isRunning
+    }
 
     var body: some View {
         NavigationSplitView {
             SettingsSidebar(settings: $settings)
-                .navigationSplitViewColumnWidth(min: 280, ideal: 300, max: 360)
+                .navigationSplitViewColumnWidth(min: 280, ideal: 320, max: 380)
         } detail: {
             VStack(spacing: 0) {
                 HeaderBar(
                     sourceDirectory: sourceDirectory,
-                    isRunning: processor.isRunning,
+                    isRunning: isBusy,
                     imageCount: processor.items.count,
+                    schoolEnabled: settings.schoolSelectEnabled,
+                    hasSelection: bestOf.hasSelection,
                     onChooseFolder: { showImporter = true },
                     onScan: scan,
-                    onRun: run,
-                    onCancel: { processor.cancel() },
-                    onRevealOutput: revealOutput
+                    onSelectBest: selectBest,
+                    onCropSelected: cropSelected,
+                    onRun: runCropAll,
+                    onCancel: cancel,
+                    onRevealOutput: revealOutput,
+                    onRevealSelected: revealSelected,
+                    onHelp: { openWindow(id: "help") }
                 )
 
                 Divider()
 
                 if sourceDirectory == nil {
-                    EmptyStateView(onChooseFolder: { showImporter = true })
+                    EmptyStateView(
+                        onChooseFolder: { showImporter = true },
+                        onHelp: { openWindow(id: "help") }
+                    )
                 } else {
-                    ResultsPane(processor: processor)
+                    ResultsPane(
+                        processor: processor,
+                        bestOf: bestOf,
+                        showSchoolResults: settings.schoolSelectEnabled
+                    )
                 }
             }
         }
@@ -68,6 +87,7 @@ struct ContentView: View {
         }
 
         sourceDirectory = url
+        bestOf.reset()
         processor.scan(sourceDirectory: url, settings: settings)
     }
 
@@ -92,19 +112,46 @@ struct ContentView: View {
 
     private func scan() {
         guard let sourceDirectory else { return }
+        bestOf.reset()
         processor.scan(sourceDirectory: sourceDirectory, settings: settings)
     }
 
-    private func run() {
+    private func selectBest() {
+        guard let sourceDirectory else { return }
+        Task {
+            await bestOf.selectBest(sourceDirectory: sourceDirectory, settings: settings)
+        }
+    }
+
+    private func cropSelected() {
+        guard let sourceDirectory else { return }
+        Task {
+            await bestOf.cropSelected(sourceDirectory: sourceDirectory, settings: settings)
+        }
+    }
+
+    private func runCropAll() {
         guard let sourceDirectory else { return }
         Task {
             await processor.run(sourceDirectory: sourceDirectory, settings: settings)
         }
     }
 
+    private func cancel() {
+        processor.cancel()
+        bestOf.cancel()
+    }
+
     private func revealOutput() {
-        guard let output = processor.outputDirectory else { return }
+        guard let output = processor.outputDirectory
+            ?? sourceDirectory?.appendingPathComponent(settings.resolvedOutputFolderName) else { return }
         NSWorkspace.shared.activateFileViewerSelecting([output])
+    }
+
+    private func revealSelected() {
+        guard let selected = bestOf.selectedDirectory
+            ?? sourceDirectory?.appendingPathComponent(settings.resolvedSelectedFolderName) else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([selected])
     }
 }
 
@@ -112,14 +159,20 @@ private struct HeaderBar: View {
     let sourceDirectory: URL?
     let isRunning: Bool
     let imageCount: Int
+    let schoolEnabled: Bool
+    let hasSelection: Bool
     let onChooseFolder: () -> Void
     let onScan: () -> Void
+    let onSelectBest: () -> Void
+    let onCropSelected: () -> Void
     let onRun: () -> Void
     let onCancel: () -> Void
     let onRevealOutput: () -> Void
+    let onRevealSelected: () -> Void
+    let onHelp: () -> Void
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("AutoCropper")
                     .font(.title2.weight(.semibold))
@@ -153,7 +206,22 @@ private struct HeaderBar: View {
             Button("Rescan", action: onScan)
                 .disabled(sourceDirectory == nil || isRunning)
 
-            if isRunning {
+            if schoolEnabled {
+                if isRunning {
+                    Button("Cancel", action: onCancel)
+                        .keyboardShortcut(.cancelAction)
+                } else {
+                    Button("Select Best", action: onSelectBest)
+                        .disabled(sourceDirectory == nil || imageCount == 0)
+                    Button("Crop Selected", action: onCropSelected)
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!hasSelection)
+                    Button("Crop All", action: onRun)
+                        .disabled(sourceDirectory == nil || imageCount == 0)
+                }
+                Button("Show Selected", action: onRevealSelected)
+                    .disabled(sourceDirectory == nil)
+            } else if isRunning {
                 Button("Cancel", action: onCancel)
                     .keyboardShortcut(.cancelAction)
             } else {
@@ -167,6 +235,11 @@ private struct HeaderBar: View {
 
             Button("Show Output", action: onRevealOutput)
                 .disabled(sourceDirectory == nil)
+
+            Button(action: onHelp) {
+                Image(systemName: "questionmark.circle")
+            }
+            .help("AutoCropper Help")
         }
         .padding(16)
     }
@@ -174,6 +247,7 @@ private struct HeaderBar: View {
 
 private struct EmptyStateView: View {
     let onChooseFolder: () -> Void
+    let onHelp: () -> Void
 
     var body: some View {
         VStack(spacing: 16) {
@@ -182,13 +256,17 @@ private struct EmptyStateView: View {
                 .foregroundStyle(.secondary)
             Text("Point AutoCropper at a folder of portraits")
                 .font(.title3.weight(.medium))
-            Text("Originals stay untouched. Cropped images are written to a new nested folder.")
+            Text("Originals stay untouched. For school shoots, Select Best groups each kid and keeps your top smiles.")
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-                .frame(maxWidth: 420)
-            Button("Choose Folder…", action: onChooseFolder)
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
+                .frame(maxWidth: 440)
+            HStack(spacing: 12) {
+                Button("Choose Folder…", action: onChooseFolder)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                Button("Help", action: onHelp)
+                    .controlSize(.large)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding()

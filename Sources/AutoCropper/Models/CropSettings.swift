@@ -87,6 +87,18 @@ struct CropSettings: Codable, Equatable {
 
     var includeSubdirectories: Bool = false
 
+    // MARK: School best-of selection
+
+    var schoolSelectEnabled: Bool = true
+    /// How many top-scoring frames to keep per subject.
+    var keepTopN: Int = 3
+    /// Seconds of capture-time gap that starts a new subject session.
+    var sessionGapSeconds: Double = 45
+    /// Frames below this composite score (0–100) never make the cut.
+    var minimumScore: Double = 35
+    /// Nested folder for selected winners.
+    var selectedFolderName: String = "Selected"
+
     var resolvedAspectRatio: CGFloat {
         if let ratio = aspectPreset.ratio {
             return ratio
@@ -94,5 +106,19 @@ struct CropSettings: Codable, Equatable {
         let w = max(customAspectWidth, 0.01)
         let h = max(customAspectHeight, 0.01)
         return CGFloat(w / h)
+    }
+
+    var resolvedSelectedFolderName: String {
+        let name = selectedFolderName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? "Selected" : name
+    }
+
+    var resolvedOutputFolderName: String {
+        let name = outputFolderName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? "AutoCropped" : name
+    }
+
+    var skipFolderNames: [String] {
+        [resolvedOutputFolderName, resolvedSelectedFolderName]
     }
 }

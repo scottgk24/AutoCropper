@@ -22,14 +22,13 @@ final class BatchProcessor: ObservableObject {
 
     func scan(sourceDirectory: URL, settings: CropSettings) {
         cancelRequested = false
-        let folder = settings.outputFolderName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let name = folder.isEmpty ? "AutoCropped" : folder
+        let name = settings.resolvedOutputFolderName
         outputDirectory = sourceDirectory.appendingPathComponent(name, isDirectory: true)
-        let urls = collectImages(
+        let urls = ImageCatalog.collectImages(
             in: sourceDirectory,
             recursive: settings.includeSubdirectories,
-            skipFolderName: name
-        )
+            skipFolderNames: settings.skipFolderNames
+        ).sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
         items = urls.map { ProcessItem(id: $0, sourceURL: $0) }
         processedCount = 0
         successCount = 0
@@ -118,51 +117,6 @@ final class BatchProcessor: ObservableObject {
             }
             processedCount += 1
         }
-    }
-
-    private func collectImages(in directory: URL, recursive: Bool, skipFolderName: String) -> [URL] {
-        let fm = FileManager.default
-        var results: [URL] = []
-
-        guard let enumerator = fm.enumerator(
-            at: directory,
-            includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey],
-            options: [.skipsHiddenFiles]
-        ) else {
-            return []
-        }
-
-        for case let url as URL in enumerator {
-            if !recursive {
-                // Only top-level files.
-                let parent = url.deletingLastPathComponent().standardizedFileURL
-                if parent != directory.standardizedFileURL {
-                    if (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
-                        enumerator.skipDescendants()
-                    }
-                    continue
-                }
-            }
-
-            // Skip anything already inside the output folder to avoid re-processing outputs.
-            if url.pathComponents.contains(where: { $0.caseInsensitiveCompare(skipFolderName) == .orderedSame }) {
-                if (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
-                    enumerator.skipDescendants()
-                }
-                continue
-            }
-
-            var isDir: ObjCBool = false
-            if fm.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
-                continue
-            }
-
-            if ImagePipeline.isSupportedImage(url) {
-                results.append(url)
-            }
-        }
-
-        return results.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
     }
 
     private func relativePath(for file: URL, under root: URL) -> String {
