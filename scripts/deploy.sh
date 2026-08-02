@@ -13,6 +13,7 @@ KEEP_ZIPS="${KEEP_ZIPS:-1}"   # how many previous zips to retain (besides the ne
 DO_BUMP=0
 DO_PUSH=0
 DO_RELEASE=0
+DO_NOTARIZE=0
 BUMP_KIND="beta"
 
 usage() {
@@ -24,15 +25,16 @@ publish to GitHub.
 
 Options:
   --bump [kind]   Bump VERSION first (kind: beta|patch|minor|major|release). Default: beta
+  --notarize      Developer ID sign + Apple notarize + staple (requires cert + notary profile)
   --push          git commit version bump (if any), tag, and push to origin
   --release       Create/update a GitHub Release and upload the zip (implies --push)
   --keep N        Keep N older zip files (default: 1)
   -h, --help      Show this help
 
 Examples:
-  ./scripts/deploy.sh                  # build current VERSION zip
-  ./scripts/deploy.sh --bump           # 0.1.0-beta.1 -> 0.1.0-beta.2, then build
-  ./scripts/deploy.sh --bump --release # bump, push tag, upload GitHub Release zip
+  ./scripts/deploy.sh
+  ./scripts/deploy.sh --bump --release
+  ./scripts/deploy.sh --bump --notarize --release
 EOF
 }
 
@@ -45,6 +47,7 @@ while [[ $# -gt 0 ]]; do
         shift
       fi
       ;;
+    --notarize) DO_NOTARIZE=1 ;;
     --push) DO_PUSH=1 ;;
     --release) DO_RELEASE=1; DO_PUSH=1 ;;
     --keep)
@@ -72,7 +75,11 @@ APP_DIR="$DIST_DIR/${APP_NAME}.app"
 echo "-> Version: $VERSION"
 
 echo "-> Building ${APP_NAME}.app..."
-"$ROOT/scripts/build_app.sh"
+if [[ "$DO_NOTARIZE" -eq 1 ]]; then
+  "$ROOT/scripts/build_app.sh" --notarize
+else
+  "$ROOT/scripts/build_app.sh"
+fi
 
 echo "-> Creating ${ZIP_NAME}..."
 mkdir -p "$DIST_DIR"
@@ -81,11 +88,7 @@ rm -f "$ZIP_PATH"
 ditto -c -k --sequesterRsrc --keepParent "$APP_DIR" "$ZIP_PATH"
 
 echo "-> Cleaning old artifacts..."
-# Remove stray Finder junk
 find "$DIST_DIR" -name '.DS_Store' -delete 2>/dev/null || true
-
-# Keep only the newest KEEP_ZIPS older zips + the one we just made.
-# (ls -t: index 1 = newest = current zip; keep indexes 2..KEEP_ZIPS+1)
 idx=0
 while IFS= read -r z; do
   idx=$((idx + 1))
@@ -98,9 +101,15 @@ done < <(ls -1t "$DIST_DIR"/${APP_NAME}-*-macos-arm64.zip 2>/dev/null || true)
 BYTES="$(stat -f%z "$ZIP_PATH" 2>/dev/null || stat -c%s "$ZIP_PATH")"
 HR="$(du -h "$ZIP_PATH" | awk '{print $1}')"
 echo "OK: Packaged: $ZIP_PATH ($HR, $BYTES bytes)"
-echo
-echo "  Send to another Mac: AirDrop / Messages / USB"
-echo "  On her Mac: unzip -> right-click AutoCropper.app -> Open"
+
+if [[ "$DO_NOTARIZE" -eq 1 ]]; then
+  echo "  (Notarized build — double-click install should work without right-click Open)"
+else
+  echo
+  echo "  Send to another Mac: AirDrop / Messages / USB"
+  echo "  On her Mac: unzip -> right-click AutoCropper.app -> Open"
+  echo "  Tip: ./scripts/deploy.sh --notarize once you have a Developer ID cert"
+fi
 echo
 
 if [[ "$DO_PUSH" -eq 1 || "$DO_RELEASE" -eq 1 ]]; then
@@ -113,7 +122,8 @@ if [[ "$DO_PUSH" -eq 1 || "$DO_RELEASE" -eq 1 ]]; then
     exit 1
   fi
 
-  echo "-> Committing version metadata..."
+  echo "-> Committing version metadata + sources..."
+  git add VERSION Sources README.md scripts Package.swift .gitignore 2>/dev/null || true
   git add VERSION Sources/AutoCropper/Resources/Info.plist Sources/AutoCropper/Models/AppVersion.swift
   if ! git diff --cached --quiet; then
     git commit -m "$(cat <<EOF
@@ -148,9 +158,9 @@ Beta build for Apple Silicon (M1/M2/M3/M4) Macs.
 ### Install
 1. Download **${ZIP_NAME}**
 2. Unzip
-3. Right-click **AutoCropper.app** -> **Open** (first launch only)
+3. Open **AutoCropper.app** (notarized builds open normally; otherwise right-click -> Open)
 
-Originals are never modified; crops go into an \`AutoCropped\` folder inside the source directory.
+Originals are never modified; selections go into \`Selected/\`, crops into \`AutoCropped/\`.
 EOF
 )"
       gh release create "$TAG" "$ZIP_PATH" \

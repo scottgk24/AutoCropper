@@ -23,9 +23,25 @@ Mac app that batch-crops a folder of portraits to a chosen aspect ratio and size
 
 1. Enable **Select best photos** and choose **Session type**:
    - **Single subject** — portrait/family session; top N in one `Selected/` folder (no split)
-   - **Multiple subjects** — school line; groups by time gap into `Selected/Subject_XXX/`
-2. Set **Keep top N** and run **Select Best**
-3. **Crop Selected** crops only the winners into `AutoCropped/`
+   - **Multiple subjects** — school line; groups by **face match** into `Selected/Subject_XXX/` (rename to student names in review)
+2. Set **Keep top N** and **Retake threshold**, then run **Select Best**
+3. **Review** — star/unstar thumbnails, rename subjects, check retake flags
+4. **Crop Selected** crops only starred winners into `AutoCropped/`
+
+Presets: School 4×5, Yearbook headshot, Family 5×7 (save your own from the sidebar).
+
+## Notarized builds (optional)
+
+Requires Apple Developer Program + Developer ID Application certificate:
+
+```bash
+xcrun notarytool store-credentials "AutoCropper-notary" \
+  --apple-id "you@example.com" --team-id "TEAMID" --password "app-specific-password"
+
+SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" ./scripts/deploy.sh --notarize
+```
+
+Without a cert, builds are ad-hoc signed (right-click → Open on other Macs).
 
 ## Share a build (wife / testers)
 

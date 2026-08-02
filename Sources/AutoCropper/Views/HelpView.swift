@@ -14,22 +14,25 @@ struct HelpView: View {
                 }
 
                 section("Best-of selection") {
-                    numberedStep(1, "Choose session type", "Single subject = one person or family (no folder split). Multiple subjects = school line (separate Subject folders).")
-                    numberedStep(2, "Set Keep top N", "How many highest-scoring frames to keep (overall for single; per kid for multiple).")
-                    numberedStep(3, "Select Best", "Scores eyes open, smile, sharpness, and face quality. Copies winners into Selected/.")
-                    numberedStep(4, "Crop Selected", "Crops only those winners into AutoCropped/.")
-                    bullet("Multiple subjects: groups by capture-time gaps, with face similarity as a safety net.")
-                    bullet("Stars mark selected frames; seals mark frames that have been cropped.")
-                    definition("Session type", "Single subject — portrait/family session, one flat Selected folder. Multiple subjects — school photography with Subject_001, Subject_002, …")
+                    numberedStep(1, "Choose session type", "Single subject = one person or family (no folder split). Multiple subjects = school line (separate subject folders by face).")
+                    numberedStep(2, "Set Keep top N + retake threshold", "How many frames to keep, and when to flag a subject for reshoot.")
+                    numberedStep(3, "Select Best", "Scores eyes/smile/sharpness, groups people by face match, copies tentative winners into Selected/.")
+                    numberedStep(4, "Review", "Star or unstar thumbnails, rename subjects (e.g. student names), check retake flags.")
+                    numberedStep(5, "Crop Selected", "Crops only starred frames into AutoCropped/.")
+                    bullet("Multiple subjects are grouped by face recognition first — you do not set a time buffer between kids.")
+                    bullet("Use presets (School 4×5, Yearbook headshot, Family 5×7) or save your own.")
+                    bullet("Crop preview in the sidebar updates as you change headroom, padding, and aspect.")
+                    definition("Session type", "Single subject — flat Selected folder. Multiple subjects — one folder per person, matched by face.")
                     definition("Keep top N", "How many highest-scoring frames to keep (1–20).")
-                    definition("Session gap", "Multiple subjects only. Seconds between shots that start a new subject. Default 45s.")
-                    definition("Minimum score", "Composite score floor (0–100). Weak frames never make the cut even if fewer than N remain.")
+                    definition("Retake threshold", "If a subject’s best score is below this, they appear in the Retake banner.")
+                    definition("Minimum score", "Composite score floor (0–100). Weak frames never auto-select.")
                     definition("Show Selected", "Reveals the Selected folder of winners in Finder.")
                 }
 
                 section("School photography tip") {
-                    bullet("Shoot one student at a time (burst → pause → next), then use Multiple subjects.")
+                    bullet("Shoot one student at a time when you can; face match still separates mixed sets.")
                     bullet("For a single client portrait session, use Single subject instead.")
+                    bullet("Rename Subject_001 to the student name before cropping so delivery folders are ready.")
                 }
 
                 section("What AutoCropper does") {

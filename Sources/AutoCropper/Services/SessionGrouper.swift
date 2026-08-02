@@ -1,28 +1,20 @@
 import Foundation
 @preconcurrency import Vision
 
-struct TimedImage {
-    let url: URL
-    let date: Date?
-}
-
 struct SubjectSession: Identifiable {
     let id: Int
     var images: [URL]
     var representativePrint: VNFeaturePrintObservation?
 }
 
-/// Groups school portraits into subject sessions using capture-time gaps,
-/// with face feature-print merge/split as a safety net.
+/// Groups school portraits primarily by face similarity (Vision feature prints).
+/// Capture time only orders subjects and helps place no-face frames.
 enum SessionGrouper {
-    /// Face-print distances below this → treat adjacent sessions as the same kid.
-    static let mergeDistance: Float = 0.55
-    /// Within a time session, a jump above this vs the session prototype → start a new subject.
-    static let splitDistance: Float = 0.85
+    /// Distance at or below this → same person (feature-print space).
+    static let matchDistance: Float = 0.62
 
     static func group(
         urls: [URL],
-        sessionGapSeconds: TimeInterval,
         analyses: [URL: FaceAnalysis],
         prints: [URL: VNFeaturePrintObservation],
         analyzer: FaceAnalyzer
@@ -31,90 +23,91 @@ enum SessionGrouper {
         let sorted = ImageCatalog.sortByCaptureTime(urls)
         guard !sorted.isEmpty else { return [] }
 
-        // 1) Split by time gap.
-        var timeSessions: [[URL]] = [[sorted[0]]]
-        for i in 1..<sorted.count {
-            let prev = sorted[i - 1]
-            let curr = sorted[i]
-            let prevDate = ImageCatalog.captureDate(for: prev)
-            let currDate = ImageCatalog.captureDate(for: curr)
-            if let p = prevDate, let c = currDate, c.timeIntervalSince(p) > sessionGapSeconds {
-                timeSessions.append([curr])
-            } else {
-                timeSessions[timeSessions.count - 1].append(curr)
-            }
+        struct Cluster {
+            var urls: [URL]
+            var prototype: VNFeaturePrintObservation
+            var firstIndex: Int
         }
 
-        // 2) Within each time session, split on dissimilar faces in sequence.
-        var splitSessions: [[URL]] = []
-        for session in timeSessions {
-            splitSessions.append(contentsOf: splitByFace(session, prints: prints, analyzer: analyzer))
-        }
+        var clusters: [Cluster] = []
+        var noFace: [(index: Int, url: URL)] = []
 
-        // 3) Merge adjacent sessions with very similar faces (long pause, same kid).
-        var merged: [[URL]] = []
-        for session in splitSessions {
-            guard let last = merged.last,
-                  let lastPrint = representativePrint(for: last, prints: prints),
-                  let nextPrint = representativePrint(for: session, prints: prints) else {
-                merged.append(session)
+        for (index, url) in sorted.enumerated() {
+            guard let print = prints[url] else {
+                noFace.append((index, url))
                 continue
             }
-            let d = analyzer.distance(lastPrint, nextPrint)
-            if d <= mergeDistance {
-                merged[merged.count - 1].append(contentsOf: session)
+
+            var bestIdx: Int?
+            var bestDist: Float = .greatestFiniteMagnitude
+            for (ci, cluster) in clusters.enumerated() {
+                let d = analyzer.distance(cluster.prototype, print)
+                if d < bestDist {
+                    bestDist = d
+                    bestIdx = ci
+                }
+            }
+
+            if let bestIdx, bestDist <= matchDistance {
+                clusters[bestIdx].urls.append(url)
+                // Refresh prototype toward a recent clear match.
+                if bestDist < matchDistance * 0.7 {
+                    clusters[bestIdx].prototype = print
+                }
             } else {
-                merged.append(session)
+                clusters.append(Cluster(urls: [url], prototype: print, firstIndex: index))
             }
         }
 
-        return merged.enumerated().map { index, images in
+        // Attach no-face frames to the nearest-in-time cluster (same shoot burst).
+        for entry in noFace {
+            if clusters.isEmpty {
+                // Alone: invent a late unknown cluster after numbered subjects.
+                continue
+            }
+            var bestIdx = 0
+            var bestGap = Int.max
+            for (ci, cluster) in clusters.enumerated() {
+                let clusterIndexes = cluster.urls.compactMap { u in sorted.firstIndex(of: u) }
+                guard let nearest = clusterIndexes.min(by: { abs($0 - entry.index) < abs($1 - entry.index) }) else {
+                    continue
+                }
+                let gap = abs(nearest - entry.index)
+                if gap < bestGap {
+                    bestGap = gap
+                    bestIdx = ci
+                }
+            }
+            // Only attach if reasonably close in the sequence (within ~8 frames).
+            if bestGap <= 8 {
+                clusters[bestIdx].urls.append(entry.url)
+            }
+        }
+
+        // Stable subject order = first appearance in the shoot.
+        clusters.sort { $0.firstIndex < $1.firstIndex }
+
+        var sessions = clusters.enumerated().map { index, cluster in
             SubjectSession(
                 id: index + 1,
-                images: images,
-                representativePrint: representativePrint(for: images, prints: prints)
+                images: ImageCatalog.sortByCaptureTime(cluster.urls),
+                representativePrint: cluster.prototype
             )
         }
-    }
 
-    private static func splitByFace(
-        _ urls: [URL],
-        prints: [URL: VNFeaturePrintObservation],
-        analyzer: FaceAnalyzer
-    ) -> [[URL]] {
-        guard !urls.isEmpty else { return [] }
-        var groups: [[URL]] = [[urls[0]]]
-        var prototype = prints[urls[0]]
-
-        for url in urls.dropFirst() {
-            guard let print = prints[url], let proto = prototype else {
-                // No face print — keep in current group (likely failed detection).
-                groups[groups.count - 1].append(url)
-                continue
-            }
-            let d = analyzer.distance(proto, print)
-            if d > splitDistance {
-                groups.append([url])
-                prototype = print
-            } else {
-                groups[groups.count - 1].append(url)
-                // Slowly refresh prototype toward recent frames.
-                prototype = print
-            }
+        // Leftover no-face images that never joined a cluster.
+        let assigned = Set(sessions.flatMap(\.images))
+        let orphans = sorted.filter { !assigned.contains($0) }
+        if !orphans.isEmpty {
+            sessions.append(
+                SubjectSession(
+                    id: sessions.count + 1,
+                    images: orphans,
+                    representativePrint: nil
+                )
+            )
         }
-        return groups
-    }
 
-    private static func representativePrint(
-        for urls: [URL],
-        prints: [URL: VNFeaturePrintObservation]
-    ) -> VNFeaturePrintObservation? {
-        // Prefer a mid-sequence frame that has a print.
-        let mid = urls.count / 2
-        let order = Array(mid..<urls.count) + Array(0..<mid)
-        for i in order {
-            if let p = prints[urls[i]] { return p }
-        }
-        return nil
+        return sessions
     }
 }

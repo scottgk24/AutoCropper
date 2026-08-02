@@ -4,6 +4,7 @@ import AppKit
 struct ContentView: View {
     @StateObject private var processor = BatchProcessor()
     @StateObject private var bestOf = BestOfProcessor()
+    @StateObject private var presets = PresetStore()
     @State private var settings = CropSettings()
     @State private var sourceDirectory: URL?
     @State private var showImporter = false
@@ -15,10 +16,18 @@ struct ContentView: View {
         processor.isRunning || bestOf.isRunning
     }
 
+    private var previewURL: URL? {
+        processor.items.first?.sourceURL ?? bestOf.items.first?.sourceURL
+    }
+
     var body: some View {
         NavigationSplitView {
-            SettingsSidebar(settings: $settings)
-                .navigationSplitViewColumnWidth(min: 280, ideal: 320, max: 380)
+            SettingsSidebar(
+                settings: $settings,
+                presets: presets,
+                previewImageURL: previewURL
+            )
+                .navigationSplitViewColumnWidth(min: 300, ideal: 340, max: 420)
         } detail: {
             VStack(spacing: 0) {
                 HeaderBar(

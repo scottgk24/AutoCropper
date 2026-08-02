@@ -11,10 +11,8 @@ enum AspectPreset: String, CaseIterable, Identifiable, Codable {
     case custom = "Custom"
 
     var id: String { rawValue }
-
     var displayName: String { rawValue }
 
-    /// Width ÷ height. `nil` for custom (use CropSettings.customAspect*).
     var ratio: CGFloat? {
         switch self {
         case .square: return 1
@@ -42,14 +40,6 @@ enum OutputFormat: String, CaseIterable, Identifiable, Codable {
         case .heic: return "heic"
         }
     }
-
-    var utTypeIdentifier: String {
-        switch self {
-        case .jpeg: return "public.jpeg"
-        case .png: return "public.png"
-        case .heic: return "public.heic"
-        }
-    }
 }
 
 enum SubjectMode: String, CaseIterable, Identifiable, Codable {
@@ -60,7 +50,6 @@ enum SubjectMode: String, CaseIterable, Identifiable, Codable {
     var id: String { rawValue }
 }
 
-/// Whether Select Best should treat the folder as one session or many school subjects.
 enum SessionSubjectCount: String, CaseIterable, Identifiable, Codable {
     case single = "Single subject"
     case multiple = "Multiple subjects"
@@ -72,7 +61,7 @@ enum SessionSubjectCount: String, CaseIterable, Identifiable, Codable {
         case .single:
             return "Portrait or family session — keep top N in one folder, no per-person split."
         case .multiple:
-            return "School line — group by time/order into Subject_001, Subject_002, …"
+            return "School line — group by face match into separate subject folders."
         }
     }
 }
@@ -81,40 +70,22 @@ struct CropSettings: Codable, Equatable {
     var aspectPreset: AspectPreset = .portrait45
     var customAspectWidth: Double = 4
     var customAspectHeight: Double = 5
-
-    /// Extra space above the subject, as a fraction of subject height (e.g. 0.35 ≈ classic headroom).
     var headroom: Double = 0.35
-
-    /// Padding around the subject bounding box, as a fraction of the larger subject side.
     var padding: Double = 0.25
-
-    /// Vertical placement of the subject within the crop (0 = top, 0.5 = center, ~0.33 = rule of thirds).
     var verticalBias: Double = 0.38
-
     var subjectMode: SubjectMode = .facesThenPeople
-
-    /// Longest edge of the output image in pixels. 0 = keep source resolution (crop only).
     var maxLongEdge: Int = 2000
-
     var outputFormat: OutputFormat = .jpeg
     var jpegQuality: Double = 0.92
-
-    /// Nested folder name created inside the source directory.
     var outputFolderName: String = "AutoCropped"
-
     var includeSubdirectories: Bool = false
-
-    // MARK: Best-of selection
 
     var schoolSelectEnabled: Bool = true
     var sessionSubjectCount: SessionSubjectCount = .multiple
-    /// How many top-scoring frames to keep (per subject when multiple; overall when single).
     var keepTopN: Int = 3
-    /// Seconds of capture-time gap that starts a new subject session (multiple subjects only).
-    var sessionGapSeconds: Double = 45
-    /// Frames below this composite score (0–100) never make the cut.
     var minimumScore: Double = 35
-    /// Nested folder for selected winners.
+    /// If a subject's best frame scores below this, flag for retake.
+    var retakeScoreThreshold: Double = 50
     var selectedFolderName: String = "Selected"
 
     var resolvedAspectRatio: CGFloat {
@@ -138,5 +109,112 @@ struct CropSettings: Codable, Equatable {
 
     var skipFolderNames: [String] {
         [resolvedOutputFolderName, resolvedSelectedFolderName]
+    }
+}
+
+/// Named snapshot of crop + select settings.
+struct SettingsPreset: Identifiable, Codable, Equatable {
+    var id: UUID
+    var name: String
+    var settings: CropSettings
+
+    static let builtIn: [SettingsPreset] = [
+        SettingsPreset(
+            id: UUID(uuidString: "A1111111-1111-1111-1111-111111111111")!,
+            name: "School 4×5",
+            settings: {
+                var s = CropSettings()
+                s.aspectPreset = .portrait45
+                s.headroom = 0.35
+                s.padding = 0.25
+                s.verticalBias = 0.38
+                s.sessionSubjectCount = .multiple
+                s.keepTopN = 3
+                s.maxLongEdge = 2000
+                return s
+            }()
+        ),
+        SettingsPreset(
+            id: UUID(uuidString: "A2222222-2222-2222-2222-222222222222")!,
+            name: "Yearbook headshot",
+            settings: {
+                var s = CropSettings()
+                s.aspectPreset = .portrait45
+                s.headroom = 0.22
+                s.padding = 0.12
+                s.verticalBias = 0.36
+                s.sessionSubjectCount = .multiple
+                s.keepTopN = 2
+                s.maxLongEdge = 1600
+                return s
+            }()
+        ),
+        SettingsPreset(
+            id: UUID(uuidString: "A3333333-3333-3333-3333-333333333333")!,
+            name: "Family 5×7",
+            settings: {
+                var s = CropSettings()
+                s.aspectPreset = .portrait57
+                s.headroom = 0.40
+                s.padding = 0.35
+                s.verticalBias = 0.40
+                s.sessionSubjectCount = .single
+                s.keepTopN = 5
+                s.maxLongEdge = 3000
+                return s
+            }()
+        )
+    ]
+}
+
+@MainActor
+final class PresetStore: ObservableObject {
+    @Published private(set) var customPresets: [SettingsPreset] = []
+
+    private let key = "customCropPresets"
+
+    init() {
+        load()
+    }
+
+    var allPresets: [SettingsPreset] {
+        SettingsPreset.builtIn + customPresets
+    }
+
+    func apply(_ preset: SettingsPreset, to settings: inout CropSettings) {
+        let selectEnabled = settings.schoolSelectEnabled
+        let selectedFolder = settings.selectedFolderName
+        let outputFolder = settings.outputFolderName
+        settings = preset.settings
+        settings.schoolSelectEnabled = selectEnabled
+        settings.selectedFolderName = selectedFolder
+        settings.outputFolderName = outputFolder
+    }
+
+    func saveCurrent(_ settings: CropSettings, name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let preset = SettingsPreset(id: UUID(), name: trimmed, settings: settings)
+        customPresets.append(preset)
+        persist()
+    }
+
+    func deleteCustom(id: UUID) {
+        customPresets.removeAll { $0.id == id }
+        persist()
+    }
+
+    private func load() {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let decoded = try? JSONDecoder().decode([SettingsPreset].self, from: data) else {
+            return
+        }
+        customPresets = decoded
+    }
+
+    private func persist() {
+        if let data = try? JSONEncoder().encode(customPresets) {
+            UserDefaults.standard.set(data, forKey: key)
+        }
     }
 }
