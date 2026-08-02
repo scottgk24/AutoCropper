@@ -98,7 +98,7 @@ struct SchoolResultsPane: View {
                 ContentUnavailableView(
                     "Run Select Best",
                     systemImage: "person.3.sequence",
-                    description: Text("Groups kids by shoot order/time, scores eyes and smiles, and keeps your top N per subject.")
+                    description: Text("Scores eyes and smiles, keeps your top N, and (for multiple subjects) groups each person into their own folder.")
                 )
             } else {
                 List {
@@ -121,9 +121,14 @@ struct SchoolResultsPane: View {
             guard let items = grouped[id] else { return nil }
             let label = items.first?.subjectLabel ?? String(format: "Subject_%03d", id)
             let selected = items.filter { $0.status == .selected || $0.status == .cropped }.count
-            let title = id == 0
-                ? "Ungrouped"
-                : "\(label) · \(items.count) frames · \(selected) kept"
+            let title: String
+            if id == 0 {
+                title = "Ungrouped"
+            } else if label == "Session" {
+                title = "Session · \(items.count) frames · \(selected) kept"
+            } else {
+                title = "\(label) · \(items.count) frames · \(selected) kept"
+            }
             return (id, title, items)
         }
     }

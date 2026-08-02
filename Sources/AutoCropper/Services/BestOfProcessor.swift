@@ -43,7 +43,7 @@ final class BestOfProcessor: ObservableObject {
         phaseLabel = ""
     }
 
-    /// Analyze, group by subject session, copy top N winners into Selected/Subject_XXX/.
+    /// Analyze, score, and copy top N winners into Selected/ (flat or Subject_XXX/).
     func selectBest(sourceDirectory: URL, settings: CropSettings) async {
         guard !isRunning else { return }
         isRunning = true
@@ -56,6 +56,7 @@ final class BestOfProcessor: ObservableObject {
         reset()
         let selectedRoot = sourceDirectory.appendingPathComponent(settings.resolvedSelectedFolderName, isDirectory: true)
         selectedDirectory = selectedRoot
+        let isSingle = settings.sessionSubjectCount == .single
 
         let urls = ImageCatalog.collectImages(
             in: sourceDirectory,
@@ -133,17 +134,22 @@ final class BestOfProcessor: ObservableObject {
             return
         }
 
-        phaseLabel = "Grouping subjects…"
-        let sessions = SessionGrouper.group(
-            urls: urls,
-            sessionGapSeconds: settings.sessionGapSeconds,
-            analyses: analyses,
-            prints: prints,
-            analyzer: analyzer
-        )
+        let sessions: [SubjectSession]
+        if isSingle {
+            phaseLabel = "Ranking session…"
+            sessions = [SubjectSession(id: 1, images: ImageCatalog.sortByCaptureTime(urls), representativePrint: nil)]
+        } else {
+            phaseLabel = "Grouping subjects…"
+            sessions = SessionGrouper.group(
+                urls: urls,
+                sessionGapSeconds: settings.sessionGapSeconds,
+                analyses: analyses,
+                prints: prints,
+                analyzer: analyzer
+            )
+        }
         subjectCount = sessions.count
 
-        // Map URL → subject
         var urlToSubject: [URL: SubjectSession] = [:]
         for session in sessions {
             for url in session.images {
@@ -151,7 +157,6 @@ final class BestOfProcessor: ObservableObject {
             }
         }
 
-        // Rank within each subject and choose top N.
         phaseLabel = "Selecting top \(settings.keepTopN)…"
         var winners: [URL: (rank: Int, dest: URL)] = [:]
         var summaries: [SubjectGroupSummary] = []
@@ -172,9 +177,14 @@ final class BestOfProcessor: ObservableObject {
         }
 
         for session in sessions {
-            let label = String(format: "Subject_%03d", session.id)
-            let subjectDir = selectedRoot.appendingPathComponent(label, isDirectory: true)
-            try? FileManager.default.createDirectory(at: subjectDir, withIntermediateDirectories: true)
+            let label = isSingle ? "Session" : String(format: "Subject_%03d", session.id)
+            let outputDir: URL
+            if isSingle {
+                outputDir = selectedRoot
+            } else {
+                outputDir = selectedRoot.appendingPathComponent(label, isDirectory: true)
+                try? FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
+            }
 
             let ranked = session.images
                 .compactMap { url -> (URL, Double)? in
@@ -192,7 +202,7 @@ final class BestOfProcessor: ObservableObject {
                     + source.deletingPathExtension().lastPathComponent
                     + "."
                     + source.pathExtension
-                let dest = subjectDir.appendingPathComponent(destName)
+                let dest = outputDir.appendingPathComponent(destName)
                 do {
                     try FileManager.default.copyItem(at: source, to: dest)
                     winners[source] = (rank + 1, dest)
@@ -210,11 +220,10 @@ final class BestOfProcessor: ObservableObject {
             )
         }
 
-        // Update items with subject labels + selection status.
         for i in draftItems.indices {
             let url = draftItems[i].sourceURL
             if let session = urlToSubject[url] {
-                let label = String(format: "Subject_%03d", session.id)
+                let label = isSingle ? "Session" : String(format: "Subject_%03d", session.id)
                 draftItems[i].subjectID = session.id
                 draftItems[i].subjectLabel = label
             }
@@ -225,7 +234,7 @@ final class BestOfProcessor: ObservableObject {
                 draftItems[i].status = .selected
                 draftItems[i].rankInSubject = win.rank
                 draftItems[i].selectedCopyURL = win.dest
-                let scoreText = draftItems[i].score.map { String(format: "%.0f" , $0) } ?? "—"
+                let scoreText = draftItems[i].score.map { String(format: "%.0f", $0) } ?? "—"
                 draftItems[i].message = "#\(win.rank) · score \(scoreText)"
             } else if draftItems[i].score == nil {
                 draftItems[i].status = .noFace
@@ -239,7 +248,6 @@ final class BestOfProcessor: ObservableObject {
             }
         }
 
-        // Stable display order: by subject, then score desc.
         draftItems.sort {
             if $0.subjectID != $1.subjectID { return $0.subjectID < $1.subjectID }
             return ($0.score ?? -1) > ($1.score ?? -1)
@@ -248,10 +256,14 @@ final class BestOfProcessor: ObservableObject {
         items = draftItems
         subjects = summaries
         selectedCount = winners.count
-        phaseLabel = "Selected \(selectedCount) images across \(subjectCount) subjects"
+        if isSingle {
+            phaseLabel = "Selected \(selectedCount) of \(urls.count) images"
+        } else {
+            phaseLabel = "Selected \(selectedCount) images across \(subjectCount) subjects"
+        }
     }
 
-    /// Crop only previously selected winners into AutoCropped/Subject_XXX/.
+    /// Crop only previously selected winners into AutoCropped/ (flat or Subject_XXX/).
     func cropSelected(sourceDirectory: URL, settings: CropSettings) async {
         guard !isRunning else { return }
         let selected = items.filter { $0.status == .selected || $0.selectedCopyURL != nil }
@@ -265,6 +277,7 @@ final class BestOfProcessor: ObservableObject {
         }
 
         let outputRoot = sourceDirectory.appendingPathComponent(settings.resolvedOutputFolderName, isDirectory: true)
+        let isSingle = settings.sessionSubjectCount == .single
         do {
             try FileManager.default.createDirectory(at: outputRoot, withIntermediateDirectories: true)
         } catch {
@@ -283,15 +296,21 @@ final class BestOfProcessor: ObservableObject {
 
             guard let index = items.firstIndex(where: { $0.id == item.id }) else { continue }
             let source = item.selectedCopyURL ?? item.sourceURL
-            let subjectFolder = item.subjectLabel.isEmpty || item.subjectLabel == "—"
-                ? String(format: "Subject_%03d", item.subjectID)
-                : item.subjectLabel
             let destName = item.sourceURL.deletingPathExtension().lastPathComponent
                 + "_cropped."
                 + settings.outputFormat.fileExtension
-            let destination = outputRoot
-                .appendingPathComponent(subjectFolder, isDirectory: true)
-                .appendingPathComponent(destName)
+
+            let destination: URL
+            if isSingle || item.subjectLabel == "Session" {
+                destination = outputRoot.appendingPathComponent(destName)
+            } else {
+                let subjectFolder = item.subjectLabel.isEmpty || item.subjectLabel == "—"
+                    ? String(format: "Subject_%03d", item.subjectID)
+                    : item.subjectLabel
+                destination = outputRoot
+                    .appendingPathComponent(subjectFolder, isDirectory: true)
+                    .appendingPathComponent(destName)
+            }
 
             do {
                 try FileManager.default.createDirectory(

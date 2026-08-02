@@ -13,22 +13,28 @@ struct HelpView: View {
                     numberedStep(4, "Show Output", "Opens the nested results folder in Finder.")
                 }
 
-                section("School photography workflow") {
-                    numberedStep(1, "Shoot in order", "Photograph one student at a time (a short burst), pause, then the next student. AutoCropper uses capture time gaps to separate kids.")
-                    numberedStep(2, "Enable School select", "Turn on “Select best per subject” in the sidebar. Set Keep top N, Session gap, and Minimum score.")
-                    numberedStep(3, "Select Best", "Scores each frame for eyes open, smile, sharpness, and face quality. Copies the winners into Selected/Subject_001/, Subject_002/, and so on.")
-                    numberedStep(4, "Crop Selected", "Crops only those winners into AutoCropped/, preserving the subject folders.")
-                    bullet("Face similarity is used as a safety net: long pauses with the same kid can merge; a sudden different face can split a session.")
+                section("Best-of selection") {
+                    numberedStep(1, "Choose session type", "Single subject = one person or family (no folder split). Multiple subjects = school line (separate Subject folders).")
+                    numberedStep(2, "Set Keep top N", "How many highest-scoring frames to keep (overall for single; per kid for multiple).")
+                    numberedStep(3, "Select Best", "Scores eyes open, smile, sharpness, and face quality. Copies winners into Selected/.")
+                    numberedStep(4, "Crop Selected", "Crops only those winners into AutoCropped/.")
+                    bullet("Multiple subjects: groups by capture-time gaps, with face similarity as a safety net.")
                     bullet("Stars mark selected frames; seals mark frames that have been cropped.")
-                    definition("Keep top N", "How many highest-scoring frames to keep for each subject (1–20).")
-                    definition("Session gap", "Seconds between shots that start a new subject. Default 45s works for typical school lines; lower if kids are shot back-to-back with little pause.")
+                    definition("Session type", "Single subject — portrait/family session, one flat Selected folder. Multiple subjects — school photography with Subject_001, Subject_002, …")
+                    definition("Keep top N", "How many highest-scoring frames to keep (1–20).")
+                    definition("Session gap", "Multiple subjects only. Seconds between shots that start a new subject. Default 45s.")
                     definition("Minimum score", "Composite score floor (0–100). Weak frames never make the cut even if fewer than N remain.")
-                    definition("Show Selected", "Reveals the Selected folder of per-subject winners in Finder.")
+                    definition("Show Selected", "Reveals the Selected folder of winners in Finder.")
+                }
+
+                section("School photography tip") {
+                    bullet("Shoot one student at a time (burst → pause → next), then use Multiple subjects.")
+                    bullet("For a single client portrait session, use Single subject instead.")
                 }
 
                 section("What AutoCropper does") {
                     bullet("Finds the main subject in each photo using Apple Vision (faces, then people).")
-                    bullet("For school shoots, ranks frames by expression quality before cropping.")
+                    bullet("For school or portrait shoots, can rank frames by expression quality before cropping.")
                     bullet("Crops to your chosen aspect ratio while keeping the subject centered and in frame.")
                     bullet("Writes new files into nested folders (Selected / AutoCropped) inside the source folder.")
                     bullet("Leaves every original file untouched.")
@@ -37,8 +43,8 @@ struct HelpView: View {
                 section("Toolbar buttons") {
                     definition("Choose Folder…", "Select the directory of images to process. Required the first time you open a card or drive so macOS grants access.")
                     definition("Rescan", "Re-lists images in the current folder after you change “Include subfolders” or add/remove files.")
-                    definition("Select Best", "Groups subjects and copies the top-scoring frames into the Selected folder.")
-                    definition("Crop Selected", "Crops only the school winners (run Select Best first).")
+                    definition("Select Best", "Scores frames and copies the top winners into the Selected folder (flat for single subject; Subject folders for multiple).")
+                    definition("Crop Selected", "Crops only the Select Best winners (run Select Best first).")
                     definition("Crop All", "Crops every image in the source folder (skips Selected and AutoCropped).")
                     definition("Cancel", "Stops after the current image; remaining work is abandoned.")
                     definition("Show Selected / Show Output", "Reveals the Selected or AutoCropped folder in Finder.")

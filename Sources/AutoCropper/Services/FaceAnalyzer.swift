@@ -255,8 +255,7 @@ final class FaceAnalyzer {
     }
 
     private func loadCGImage(from url: URL) -> CGImage? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-        return CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCache: true] as CFDictionary)
+        OrientedImageLoader.loadCGImage(from: url)
     }
 }
 

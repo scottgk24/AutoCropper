@@ -60,6 +60,23 @@ enum SubjectMode: String, CaseIterable, Identifiable, Codable {
     var id: String { rawValue }
 }
 
+/// Whether Select Best should treat the folder as one session or many school subjects.
+enum SessionSubjectCount: String, CaseIterable, Identifiable, Codable {
+    case single = "Single subject"
+    case multiple = "Multiple subjects"
+
+    var id: String { rawValue }
+
+    var helpText: String {
+        switch self {
+        case .single:
+            return "Portrait or family session — keep top N in one folder, no per-person split."
+        case .multiple:
+            return "School line — group by time/order into Subject_001, Subject_002, …"
+        }
+    }
+}
+
 struct CropSettings: Codable, Equatable {
     var aspectPreset: AspectPreset = .portrait45
     var customAspectWidth: Double = 4
@@ -87,12 +104,13 @@ struct CropSettings: Codable, Equatable {
 
     var includeSubdirectories: Bool = false
 
-    // MARK: School best-of selection
+    // MARK: Best-of selection
 
     var schoolSelectEnabled: Bool = true
-    /// How many top-scoring frames to keep per subject.
+    var sessionSubjectCount: SessionSubjectCount = .multiple
+    /// How many top-scoring frames to keep (per subject when multiple; overall when single).
     var keepTopN: Int = 3
-    /// Seconds of capture-time gap that starts a new subject session.
+    /// Seconds of capture-time gap that starts a new subject session (multiple subjects only).
     var sessionGapSeconds: Double = 45
     /// Frames below this composite score (0–100) never make the cut.
     var minimumScore: Double = 35

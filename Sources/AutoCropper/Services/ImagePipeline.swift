@@ -30,13 +30,7 @@ enum ImagePipeline {
     }
 
     static func loadCGImage(from url: URL) throws -> (CGImage, CGSize) {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let cgImage = CGImageSourceCreateImageAtIndex(source, 0, [
-                  kCGImageSourceShouldCache: true
-              ] as CFDictionary) else {
-            throw ImageIOError.cannotRead
-        }
-        return (cgImage, CGSize(width: cgImage.width, height: cgImage.height))
+        try OrientedImageLoader.loadCGImageThrowing(from: url)
     }
 
     static func cropAndWrite(

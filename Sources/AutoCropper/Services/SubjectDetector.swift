@@ -115,11 +115,6 @@ final class SubjectDetector {
     }
 
     private func loadCGImage(from url: URL) -> CGImage? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-        let options: [CFString: Any] = [
-            kCGImageSourceShouldCache: true,
-            kCGImageSourceShouldAllowFloat: true
-        ]
-        return CGImageSourceCreateImageAtIndex(source, 0, options as CFDictionary)
+        OrientedImageLoader.loadCGImage(from: url)
     }
 }

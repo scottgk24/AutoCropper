@@ -55,20 +55,35 @@ struct SettingsSidebar: View {
                 }
             }
 
-            Section("School select") {
-                Toggle("Select best per subject", isOn: $settings.schoolSelectEnabled)
+            Section("Best-of select") {
+                Toggle("Select best photos", isOn: $settings.schoolSelectEnabled)
 
                 if settings.schoolSelectEnabled {
+                    Picker("Session type", selection: $settings.sessionSubjectCount) {
+                        ForEach(SessionSubjectCount.allCases) { mode in
+                            Text(mode.rawValue).tag(mode)
+                        }
+                    }
+                    Text(settings.sessionSubjectCount.helpText)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+
                     Stepper(value: $settings.keepTopN, in: 1...20) {
-                        Text("Keep top \(settings.keepTopN)")
+                        Text(
+                            settings.sessionSubjectCount == .single
+                                ? "Keep top \(settings.keepTopN)"
+                                : "Keep top \(settings.keepTopN) per subject"
+                        )
                     }
 
-                    VStack(alignment: .leading) {
-                        Text("Session gap  \(Int(settings.sessionGapSeconds))s")
-                        Slider(value: $settings.sessionGapSeconds, in: 10...180, step: 5)
-                        Text("New subject when capture time jumps by more than this.")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                    if settings.sessionSubjectCount == .multiple {
+                        VStack(alignment: .leading) {
+                            Text("Session gap  \(Int(settings.sessionGapSeconds))s")
+                            Slider(value: $settings.sessionGapSeconds, in: 10...180, step: 5)
+                            Text("New subject when capture time jumps by more than this.")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
                     }
 
                     VStack(alignment: .leading) {
@@ -118,7 +133,7 @@ struct SettingsSidebar: View {
             }
 
             Section {
-                Text("Originals are never modified. School winners go into “\(settings.resolvedSelectedFolderName)”; crops go into “\(settings.resolvedOutputFolderName)”.")
+                Text("Originals are never modified. Winners go into “\(settings.resolvedSelectedFolderName)”; crops go into “\(settings.resolvedOutputFolderName)”.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
