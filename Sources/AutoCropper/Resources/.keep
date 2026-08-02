@@ -1,0 +1,2 @@
+# Placeholder so SwiftPM processes the Resources directory.
+# Info.plist is copied into the .app bundle by scripts/build_app.sh.
